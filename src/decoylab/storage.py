@@ -1,10 +1,12 @@
 import json
+import re
 import sqlite3
 from datetime import datetime, timezone
 from pathlib import Path
 import uuid
 
 from decoylab.mappings import SCENARIO_CATALOG
+from decoylab.detection import RULESET_VERSION
 from decoylab.models import Event, Finding
 
 DEFAULT_DB = Path("data/local/telemetry.db")
@@ -16,6 +18,35 @@ ANALYST_DISPOSITIONS = (
 )
 SCENARIO_REVIEW_DECISIONS = ("approved", "needs_revision", "deferred")
 RESIDUAL_RISK_LEVELS = ("unassessed", "low", "medium", "high")
+SOC_CUSTOMERS = ("Aster Vale Demo Tenant", "Northstar Retail Demo Tenant")
+SOC_ANALYST_ROLES = (
+    "MSSP Tier 1 Analyst",
+    "MSSP Tier 2 Analyst",
+    "SOC Shift Lead",
+)
+SOC_CASE_ACTIONS = (
+    "reviewed_evidence",
+    "requested_customer_validation",
+    "escalated_to_customer",
+    "handed_off_to_incident_response",
+    "continued_monitoring",
+    "closed_no_action",
+)
+SOC_CASE_STATUSES = (
+    "open",
+    "investigating",
+    "awaiting_customer",
+    "escalated_to_incident_response",
+    "monitoring",
+    "closed",
+)
+_SOC_ACTION_STATUS_REQUIREMENTS = {
+    "requested_customer_validation": "awaiting_customer",
+    "escalated_to_customer": "awaiting_customer",
+    "handed_off_to_incident_response": "escalated_to_incident_response",
+    "continued_monitoring": "monitoring",
+    "closed_no_action": "closed",
+}
 
 
 def initialize(db_path: Path = DEFAULT_DB) -> None:
@@ -53,6 +84,30 @@ def initialize(db_path: Path = DEFAULT_DB) -> None:
             "exception_note TEXT NOT NULL CHECK (length(trim(exception_note)) > 0), "
             "rationale TEXT NOT NULL CHECK (length(trim(rationale)) > 0), "
             "recorded_at TEXT NOT NULL)"
+        )
+        connection.execute(
+            "CREATE TABLE IF NOT EXISTS soc_case_actions "
+            "(action_id TEXT PRIMARY KEY, case_reference TEXT NOT NULL, "
+            "customer_label TEXT NOT NULL, correlation_id TEXT NOT NULL, "
+            "scenario_id TEXT NOT NULL, scenario_version TEXT NOT NULL, "
+            "ruleset_version TEXT NOT NULL, analyst_label TEXT NOT NULL, "
+            "analyst_role TEXT NOT NULL, action TEXT NOT NULL, "
+            "case_status TEXT NOT NULL, evidence_event_ids TEXT NOT NULL, "
+            "rationale TEXT NOT NULL, next_step TEXT NOT NULL, recorded_at TEXT NOT NULL, "
+            "CHECK (length(trim(case_reference)) > 0), "
+            "CHECK (length(trim(analyst_label)) > 0), "
+            "CHECK (length(trim(rationale)) > 0), "
+            "CHECK (length(trim(next_step)) > 0))"
+        )
+        connection.execute(
+            "CREATE TRIGGER IF NOT EXISTS soc_case_actions_no_update "
+            "BEFORE UPDATE ON soc_case_actions BEGIN "
+            "SELECT RAISE(ABORT, 'SOC case-action history is append-only'); END"
+        )
+        connection.execute(
+            "CREATE TRIGGER IF NOT EXISTS soc_case_actions_no_delete "
+            "BEFORE DELETE ON soc_case_actions BEGIN "
+            "SELECT RAISE(ABORT, 'SOC case-action history is append-only'); END"
         )
 
 
@@ -170,6 +225,156 @@ def load_analyst_dispositions(
     with sqlite3.connect(db_path) as connection:
         rows = connection.execute(query, parameters).fetchall()
     return [dict(zip(columns, row)) for row in rows]
+
+
+def record_soc_case_action(
+    case_reference: str,
+    customer_label: str,
+    correlation_id: str,
+    analyst_label: str,
+    analyst_role: str,
+    action: str,
+    case_status: str,
+    evidence_event_ids: list[str],
+    rationale: str,
+    next_step: str,
+    db_path: Path = DEFAULT_DB,
+) -> dict[str, str | list[str]]:
+    case_reference = case_reference.strip().upper()
+    if not re.fullmatch(r"LAB-CASE-[A-Z0-9]+(?:-[A-Z0-9]+)*", case_reference):
+        raise ValueError("Use a synthetic case reference such as LAB-CASE-001.")
+    if customer_label not in SOC_CUSTOMERS:
+        raise ValueError("Select a configured synthetic customer.")
+    if analyst_role not in SOC_ANALYST_ROLES:
+        raise ValueError("Select a supported synthetic SOC analyst role.")
+    if action not in SOC_CASE_ACTIONS:
+        raise ValueError("Select a supported SOC case action.")
+    if case_status not in SOC_CASE_STATUSES:
+        raise ValueError("Select a supported SOC case status.")
+    required_status = _SOC_ACTION_STATUS_REQUIREMENTS.get(action)
+    if required_status and case_status != required_status:
+        raise ValueError(
+            f"The selected action requires case status '{required_status}'."
+        )
+    analyst_label = analyst_label.strip()
+    rationale = rationale.strip()
+    next_step = next_step.strip()
+    if not analyst_label:
+        raise ValueError("A synthetic analyst label is required.")
+    if not rationale:
+        raise ValueError("An evidence-based rationale is required.")
+    if not next_step:
+        raise ValueError("A next step or explicit closure note is required.")
+    reviewed_ids = list(dict.fromkeys(event_id.strip() for event_id in evidence_event_ids))
+    if not reviewed_ids or any(not event_id for event_id in reviewed_ids):
+        raise ValueError("Select at least one evidence event to record.")
+
+    initialize(db_path)
+    with sqlite3.connect(db_path) as connection:
+        finding_row = connection.execute(
+            "SELECT payload FROM findings WHERE correlation_id = ?",
+            (correlation_id,),
+        ).fetchone()
+        if finding_row is None:
+            raise ValueError("The selected finding does not exist in this local run.")
+        finding_payload = json.loads(finding_row[0])
+        finding_event_ids = finding_payload.get("event_ids", [])
+        if not set(reviewed_ids).issubset(finding_event_ids):
+            raise ValueError(
+                "Evidence events must belong to the selected finding."
+            )
+        first_event_row = connection.execute(
+            "SELECT payload FROM events WHERE event_id = ? AND correlation_id = ?",
+            (finding_event_ids[0], correlation_id),
+        ).fetchone()
+        if first_event_row is None:
+            raise ValueError("The selected finding has no stored scenario evidence.")
+        first_event = json.loads(first_event_row[0])
+        recorded_at = datetime.now(timezone.utc).isoformat()
+        action_record: dict[str, str | list[str]] = {
+            "action_id": uuid.uuid4().hex,
+            "case_reference": case_reference,
+            "customer_label": customer_label,
+            "correlation_id": correlation_id,
+            "scenario_id": first_event.get("scenario_id", "legacy"),
+            "scenario_version": first_event.get("scenario_version", "0"),
+            "ruleset_version": RULESET_VERSION,
+            "analyst_label": analyst_label,
+            "analyst_role": analyst_role,
+            "action": action,
+            "case_status": case_status,
+            "evidence_event_ids": reviewed_ids,
+            "rationale": rationale,
+            "next_step": next_step,
+            "recorded_at": recorded_at,
+        }
+        connection.execute(
+            "INSERT INTO soc_case_actions VALUES "
+            "(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            (
+                action_record["action_id"],
+                action_record["case_reference"],
+                action_record["customer_label"],
+                action_record["correlation_id"],
+                action_record["scenario_id"],
+                action_record["scenario_version"],
+                action_record["ruleset_version"],
+                action_record["analyst_label"],
+                action_record["analyst_role"],
+                action_record["action"],
+                action_record["case_status"],
+                json.dumps(action_record["evidence_event_ids"]),
+                action_record["rationale"],
+                action_record["next_step"],
+                action_record["recorded_at"],
+            ),
+        )
+    return action_record
+
+
+def load_soc_case_actions(
+    db_path: Path = DEFAULT_DB,
+    correlation_id: str | None = None,
+) -> list[dict[str, str | list[str]]]:
+    initialize(db_path)
+    columns = (
+        "action_id",
+        "case_reference",
+        "customer_label",
+        "correlation_id",
+        "scenario_id",
+        "scenario_version",
+        "ruleset_version",
+        "analyst_label",
+        "analyst_role",
+        "action",
+        "case_status",
+        "evidence_event_ids",
+        "rationale",
+        "next_step",
+        "recorded_at",
+    )
+    query = (
+        "SELECT action_id, case_reference, customer_label, correlation_id, "
+        "scenario_id, scenario_version, ruleset_version, analyst_label, "
+        "analyst_role, action, case_status, evidence_event_ids, rationale, "
+        "next_step, recorded_at FROM soc_case_actions"
+    )
+    parameters: tuple[str, ...] = ()
+    if correlation_id is not None:
+        query += " WHERE correlation_id = ?"
+        parameters = (correlation_id,)
+    query += " ORDER BY recorded_at DESC, action_id DESC"
+    with sqlite3.connect(db_path) as connection:
+        rows = connection.execute(query, parameters).fetchall()
+    actions: list[dict[str, str | list[str]]] = []
+    for row in rows:
+        action_record = dict(zip(columns, row))
+        action_record["evidence_event_ids"] = json.loads(
+            action_record["evidence_event_ids"]
+        )
+        actions.append(action_record)
+    return actions
 
 
 def record_scenario_review(

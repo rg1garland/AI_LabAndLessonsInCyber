@@ -6,6 +6,7 @@ from decoylab.environment import (
     NORMAL_SERVICES,
     PERSONAS,
     SYNTHETIC_PROBE_CADENCE_MS,
+    SYNTHETIC_SOURCE_IPS,
 )
 from decoylab.mappings import SCENARIO_CATALOG, SCENARIO_MAPPINGS
 from decoylab.models import Event
@@ -70,6 +71,7 @@ def generate_events(
                 details=details or {},
                 scenario_id=scenario,
                 scenario_version=scenario_spec["version"],
+                source_ip=SYNTHETIC_SOURCE_IPS.get(scenario),
             )
         )
 

@@ -11,6 +11,10 @@ derived from real incidents. They use fictional personas and virtual resource
 names only. No network request, real credential, customer record, active
 prompt, assistant, connector, or tool execution occurs.
 
+Attack-labeled events include a deterministic `source_ip` selected by scenario
+from RFC 5737 TEST-NET documentation ranges. These placeholders are fixture
+metadata, not addresses observed from a connection and not attribution.
+
 | Scenario ID | Version | Ground truth | Owner role | Learning objective and measured signals | ATT&CK / ATLAS reference |
 |---|---|---|---|---|---|
 | `baseline_staff` | 1.0.0 | Benign | Workforce identity owner | Establish routine staff identity and application activity; observe principal, role, identity outcome, and application action. | None |

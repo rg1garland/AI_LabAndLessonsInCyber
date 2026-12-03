@@ -22,6 +22,7 @@ class Event:
     details: dict[str, Any] = field(default_factory=dict)
     scenario_id: str = "legacy"
     scenario_version: str = "0"
+    source_ip: str | None = None
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)

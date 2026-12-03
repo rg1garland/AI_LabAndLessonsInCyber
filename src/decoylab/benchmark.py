@@ -6,7 +6,7 @@ import math
 from pathlib import Path
 import uuid
 
-from decoylab.detection import RULESET_VERSION, detect
+from decoylab.detection import ALERT_THRESHOLD, RULESET_VERSION, detect
 from decoylab.evaluation import evaluate
 from decoylab.mappings import SCENARIO_PACK_VERSION
 from decoylab.models import Event, Finding
@@ -277,6 +277,56 @@ def _family_metrics(events: list[Event], findings: list[Finding]) -> dict[str, d
     return result
 
 
+def _miss_reason(
+    scenario_id: str,
+    events: list[Event],
+    finding: Finding,
+) -> str:
+    if scenario_id == "holdout_identity_low_cadence":
+        failures = sum(
+            event.source == "identity" and event.outcome == "failure"
+            for event in events
+        )
+        contribution = min(failures * 10, 30)
+        return (
+            f"{failures} failed sign-in(s) contributed {contribution} points; "
+            f"the total {finding.risk_score}/100 was below the "
+            f"{ALERT_THRESHOLD}-point alert threshold. No decoy interaction or "
+            "other scored signal was present."
+        )
+    if scenario_id == "holdout_third_party_scope_only":
+        out_of_scope_reads = sum(
+            event.details.get("scope_status") == "out_of_scope"
+            and event.source == "api"
+            for event in events
+        )
+        return (
+            f"{out_of_scope_reads} out-of-scope API read(s) were present, but "
+            "scope status alone is not currently scored by a detection rule. "
+            f"The total {finding.risk_score}/100 was below the "
+            f"{ALERT_THRESHOLD}-point alert threshold."
+        )
+    if scenario_id == "holdout_ai_policy_gap_only":
+        permission_gaps = sum(
+            event.action == "assistant_permission_review"
+            and event.details.get("permission_state")
+            == "overbroad_synthetic_fixture"
+            for event in events
+        )
+        contribution = min(permission_gaps * 20, 20)
+        return (
+            f"{permission_gaps} isolated assistant permission gap(s) "
+            f"contributed {contribution} points; the total "
+            f"{finding.risk_score}/100 was below the {ALERT_THRESHOLD}-point "
+            "alert threshold. No prompt probe, denied decoy-tool interaction, "
+            "or separate audit-gap signal was present."
+        )
+    return (
+        f"The rule score was {finding.risk_score}/100, below the "
+        f"{ALERT_THRESHOLD}-point alert threshold."
+    )
+
+
 def _baseline_comparison(
     metrics: dict, families: dict[str, dict], baseline_path: Path
 ) -> dict:
@@ -370,16 +420,15 @@ def build_benchmark_report(
     summary = evaluate(all_events, all_findings)
     families = _family_metrics(all_events, all_findings)
     observed_families = sorted(families)
-    detected_by_id = {
-        finding.correlation_id: finding.detected for finding in all_findings
-    }
-    missed = {}
-    scenario_runs: dict[str, tuple[str, str]] = {}
+    findings_by_id = {finding.correlation_id: finding for finding in all_findings}
+    events_by_correlation: dict[str, list[Event]] = {}
     for event in all_events:
-        scenario_runs[event.correlation_id] = (event.scenario_id, event.ground_truth)
-    for correlation_id, (scenario_id, ground_truth) in scenario_runs.items():
-        if ground_truth == "attack" and not detected_by_id[correlation_id]:
-            missed[scenario_id] = missed.get(scenario_id, 0) + 1
+        events_by_correlation.setdefault(event.correlation_id, []).append(event)
+    missed: dict[str, list[tuple[Finding, list[Event]]]] = {}
+    for correlation_id, group in events_by_correlation.items():
+        finding = findings_by_id[correlation_id]
+        if group[0].ground_truth == "attack" and not finding.detected:
+            missed.setdefault(group[0].scenario_id, []).append((finding, group))
 
     latency = sorted(
         finding.triage_latency_ms for finding in all_findings if finding.detected
@@ -439,10 +488,26 @@ def build_benchmark_report(
         "heldout_misses": [
             {
                 "scenario_id": scenario_id,
-                "missed_runs": count,
+                "missed_runs": len(missed_runs),
                 "total_runs": seed_count,
+                "risk_score_min": min(
+                    finding.risk_score for finding, _ in missed_runs
+                ),
+                "risk_score_max": max(
+                    finding.risk_score for finding, _ in missed_runs
+                ),
+                "alert_threshold": ALERT_THRESHOLD,
+                "reason": _miss_reason(
+                    scenario_id,
+                    missed_runs[0][1],
+                    missed_runs[0][0],
+                ),
+                "example_correlation_id": missed_runs[0][0].correlation_id,
+                "example_event_ids": [
+                    event.event_id for event in missed_runs[0][1]
+                ],
             }
-            for scenario_id, count in sorted(missed.items())
+            for scenario_id, missed_runs in sorted(missed.items())
         ],
         "regression_baseline": _baseline_comparison(
             metrics, families, baseline_path

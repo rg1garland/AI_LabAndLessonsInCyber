@@ -34,18 +34,45 @@ rule behavior. Scenario IDs remain separate from rule inputs.
 The current 20-seed baseline has 220 attack-labeled and 120 benign scenario
 runs. It detects 160/220 attacks (72.7%) and has 0/120 benign false positives.
 The Wilson intervals are 66.5–78.2% for catch rate and 0–3.1% for benign false
-positives. These results intentionally surface three holdout gaps:
+positives. The 60 missed attack runs are the three holdout gaps below (20
+variations each). The reasons reflect the current deterministic score
+contributions and the 40-point threshold:
 
-* `holdout_identity_low_cadence`: a few authentication failures without a
-  decoy signal remain below the current rule threshold.
-* `holdout_third_party_scope_only`: out-of-scope access without another
-  correlated risk signal is not detected.
-* `holdout_ai_policy_gap_only`: an isolated synthetic assistant permission
-  gap is not enough to cross the current alert threshold.
+| Holdout scenario | Observed score | Why it was missed |
+|---|---:|---|
+| `holdout_identity_low_cadence` | 10–30 / 100 | One to three failed sign-ins contribute 10 points each (capped at 30). There is no decoy interaction or other scored signal. |
+| `holdout_third_party_scope_only` | 0 / 100 | The out-of-scope API read is present, but scope status alone has no current scoring rule. |
+| `holdout_ai_policy_gap_only` | 20 / 100 | One isolated assistant permission gap contributes 20 points; no prompt probe, denied decoy-tool interaction, or separate audit-gap signal is present. |
+
+The dashboard benchmark view includes each miss's score range, rationale,
+example correlation ID, and evidence event IDs. Use those IDs to inspect the
+synthetic evidence; do not infer a real attacker or tenant from it.
 
 Do not tune rules against these cases without review. Treat them as recorded
 coverage gaps and add any future rule only after documenting its rationale,
 owner, expected false-positive impact, and regression results.
+
+## MSSP/SOC training records
+
+The local case-action form models a fictional MSSP/SOC analyst workflow, not a
+connected ticketing system. Each appended action captures a `LAB-CASE` reference,
+synthetic customer label, finding correlation ID, scenario and ruleset
+versions, analyst label and role, action, resulting case status, selected
+evidence event IDs, rationale, next step, and UTC timestamp. Evidence IDs must
+belong to the selected finding. SQLite rejects ordinary updates and deletes to
+the case-action table; this is a local append-only guard, not authenticated,
+tamper-evident, or independently retained audit evidence.
+
+Keep the records distinct:
+
+* Analyst disposition records the analyst's classification of a finding.
+* Case action records what work was done or handed off and what should happen
+  next.
+* Scenario-owner review records whether a particular training-scenario
+  version is approved, needs revision, or deferred, along with residual risk.
+
+All three are synthetic exercise history. They do not update detection rules
+or execute response actions.
 
 ## Versioning and regression review
 

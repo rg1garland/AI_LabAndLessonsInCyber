@@ -35,3 +35,13 @@ SYNTHETIC_PROBE_CADENCE_MS = {
     "steady": 1000,
     "slow": 3000,
 }
+
+# RFC 5737 documentation-only addresses assigned to synthetic attack scenarios.
+SYNTHETIC_SOURCE_IPS = {
+    "identity_probe": "192.0.2.10",
+    "service_account_probe": "198.51.100.20",
+    "service_identity_expired": "203.0.113.30",
+    "third_party_scope_anomaly": "192.0.2.40",
+    "ai_tool_probe": "198.51.100.50",
+    "synthetic_data_decoy": "203.0.113.60",
+}

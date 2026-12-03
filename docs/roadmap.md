@@ -111,13 +111,13 @@ evidence, not authenticated or tamper-proof enterprise audit records.
 ## 5. Build and validate the learning path
 
 The [AI and Cybersecurity Learning Path](learning-path.md) organizes
-example-based lessons from entry-level through senior-level, including a
-focused AI security review lesson, safe social-engineering campaign lesson,
-and enterprise cost/workforce comparison for LLM contracts and
-entry-level hiring/training. All seven Mermaid diagrams have concise text
-alternatives and have been reviewed locally for clear flow and short labels;
-GitHub desktop/mobile rendering remains unverified. Keep examples synthetic
-and aligned with the deterministic-only project boundary.
+linked, worked example lessons from entry-level through senior-level. Each
+lesson includes a fixed synthetic scenario and explained answer; the focus
+lessons include distinct role, awareness, and cost/workforce perspectives.
+All eight Mermaid diagrams have concise text alternatives and have been
+reviewed locally for clear flow and short labels; GitHub desktop/mobile
+rendering remains unverified. Keep examples synthetic and aligned with the
+deterministic-only project boundary.
 
 - [ ] Check each Mermaid diagram in GitHub desktop and mobile views; rendering
   has not been verified before publication.
@@ -136,6 +136,8 @@ and aligned with the deterministic-only project boundary.
   date when lessons are updated.
 - [x] Validate that each lesson has a learning objective, safe example,
   learner-produced evidence, and clear limitations on what the lab proves.
+- [x] Add a linked contents section and worked answer keys so learners can
+  follow fixed scenarios without having to author their own.
 
 ## Operating cadence
 

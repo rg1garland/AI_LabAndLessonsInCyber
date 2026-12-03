@@ -1,13 +1,18 @@
 from dataclasses import replace
 from datetime import datetime, timezone
+from ipaddress import ip_address, ip_network
 import json
 import sqlite3
 from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import patch
 
 import pytest
+from streamlit.testing.v1 import AppTest
 
 from decoylab.detection import detect
 from decoylab.benchmark import build_benchmark_report
+from decoylab.environment import SYNTHETIC_SOURCE_IPS
 from decoylab.evaluation import evaluate
 from decoylab.mappings import SCENARIO_CATALOG
 from decoylab.pipeline import run_simulation
@@ -17,8 +22,12 @@ from decoylab.storage import (
     load_events,
     load_findings,
     load_scenario_reviews,
+    load_soc_case_actions,
     record_analyst_disposition,
     record_scenario_review,
+    record_soc_case_action,
+    SOC_ANALYST_ROLES,
+    SOC_CUSTOMERS,
     save_run,
 )
 
@@ -123,6 +132,89 @@ def test_scenarios_are_versioned_and_stay_inside_synthetic_boundaries():
     assert data_decoy.details["data_transmitted"] is False
 
 
+def test_attack_scenarios_use_only_documentation_reserved_synthetic_ips():
+    events = generate_events(seed=19)
+    test_networks = tuple(
+        ip_network(network)
+        for network in ("192.0.2.0/24", "198.51.100.0/24", "203.0.113.0/24")
+    )
+
+    for event in events:
+        expected_ip = SYNTHETIC_SOURCE_IPS.get(event.scenario_id)
+        assert event.source_ip == expected_ip
+        if expected_ip:
+            assert any(ip_address(expected_ip) in network for network in test_networks)
+
+    assert {
+        event.scenario_id
+        for event in events
+        if event.source_ip is not None
+    } == set(SYNTHETIC_SOURCE_IPS)
+
+
+def test_dashboard_shows_ordered_decoy_journey_with_synthetic_ip(tmp_path, monkeypatch):
+    events, findings = run_simulation(seed=42)
+    save_run(events, findings, tmp_path / "data" / "local" / "telemetry.db")
+    monkeypatch.chdir(tmp_path)
+    app_path = Path(__file__).resolve().parents[1] / "dashboard" / "app.py"
+
+    app = AppTest.from_file(str(app_path), default_timeout=15).run()
+    assert not app.exception
+    journey_table = next(
+        frame.value
+        for frame in app.dataframe
+        if "Synthetic source IP" in frame.value.columns
+    )
+    assert journey_table["Synthetic source IP"].tolist() == ["192.0.2.10"] * 5
+
+    selector = app.selectbox(key="decoy_journey_selection")
+    selector.select(selector.options[1]).run()
+    assert not app.exception
+    journey_table = next(
+        frame.value
+        for frame in app.dataframe
+        if "Synthetic source IP" in frame.value.columns
+    )
+    assert journey_table["Synthetic source IP"].tolist() == ["198.51.100.20"] * 3
+    assert journey_table["Action"].tolist() == [
+        "Sign In",
+        "Enumerate Resource",
+        "Decoy Access",
+    ]
+
+    class LegacyEvent(SimpleNamespace):
+        def to_dict(self):
+            return vars(self)
+
+    legacy_events = [
+        LegacyEvent(
+            **{
+                key: value
+                for key, value in event.to_dict().items()
+                if key != "source_ip"
+            }
+        )
+        for event in events
+    ]
+    with patch("decoylab.storage.load_events", return_value=legacy_events):
+        legacy_app = AppTest.from_file(str(app_path), default_timeout=15).run()
+        assert not legacy_app.exception
+        journey_table = next(
+            frame.value
+            for frame in legacy_app.dataframe
+            if "Synthetic source IP" in frame.value.columns
+        )
+        assert journey_table["Synthetic source IP"].tolist() == ["Not assigned"] * 5
+        assert journey_table["Action"].tolist() == ["Sign In"] * 4 + ["Decoy Access"]
+        assert journey_table["Decoy signal"].tolist() == ["Standard path"] * 4 + [
+            "Decoy hit"
+        ]
+        assert any(
+            "No real network IP is captured" in info.value
+            for info in legacy_app.info
+        )
+
+
 def test_rule_output_does_not_depend_on_ground_truth_labels():
     events = generate_events(seed=20)
     relabeled = [
@@ -193,15 +285,18 @@ def test_legacy_event_payloads_load_with_legacy_scenario_metadata(tmp_path):
         payload = json.loads(row[1])
         payload.pop("scenario_id")
         payload.pop("scenario_version")
+        payload.pop("source_ip")
         connection.execute(
             "UPDATE events SET payload = ? WHERE event_id = ?",
             (json.dumps(payload), row[0]),
         )
 
     loaded = load_events(db_path)
+    legacy_event = next(event for event in loaded if event.event_id == row[0])
 
     assert any(event.scenario_id == "legacy" for event in loaded)
     assert any(event.scenario_version == "0" for event in loaded)
+    assert legacy_event.source_ip is None
 
 
 def test_multi_seed_benchmark_reports_families_uncertainty_and_heldout_gaps():
@@ -225,6 +320,12 @@ def test_multi_seed_benchmark_reports_families_uncertainty_and_heldout_gaps():
         "holdout_third_party_scope_only",
     }
     assert all(item["missed_runs"] == 2 for item in misses.values())
+    assert "failed sign-in(s)" in misses["holdout_identity_low_cadence"]["reason"]
+    assert "scope status alone is not currently scored" in misses[
+        "holdout_third_party_scope_only"
+    ]["reason"]
+    assert "permission gap(s)" in misses["holdout_ai_policy_gap_only"]["reason"]
+    assert all(item["example_event_ids"] for item in misses.values())
     assert "not estimates of production performance" in report["evidence_scope"]
 
 
@@ -340,5 +441,116 @@ def test_scenario_review_records_owner_version_risk_and_exceptions(tmp_path):
             "low",
             "None recorded",
             "Unknown scenario must be rejected.",
+            db_path,
+        )
+
+
+def test_soc_case_actions_require_audit_fields_and_append_linked_evidence(tmp_path):
+    events = generate_events(seed=32)
+    findings = detect(events)
+    db_path = tmp_path / "soc-case-actions.sqlite"
+    save_run(events, findings, db_path)
+    finding = next(item for item in findings if item.review_required)
+
+    action_record = record_soc_case_action(
+        case_reference="lab-case-001",
+        customer_label=SOC_CUSTOMERS[0],
+        correlation_id=finding.correlation_id,
+        analyst_label="Exercise analyst 01",
+        analyst_role=SOC_ANALYST_ROLES[0],
+        action="reviewed_evidence",
+        case_status="investigating",
+        evidence_event_ids=[finding.event_ids[0]],
+        rationale="Reviewed a synthetic authentication event and correlated decoy evidence.",
+        next_step="Shift lead to review the synthetic timeline.",
+        db_path=db_path,
+    )
+    second_action = record_soc_case_action(
+        case_reference="LAB-CASE-001",
+        customer_label=SOC_CUSTOMERS[0],
+        correlation_id=finding.correlation_id,
+        analyst_label="Exercise analyst 02",
+        analyst_role=SOC_ANALYST_ROLES[1],
+        action="handed_off_to_incident_response",
+        case_status="escalated_to_incident_response",
+        evidence_event_ids=[finding.event_ids[-1]],
+        rationale="The synthetic decoy interaction warrants a tabletop handoff.",
+        next_step="Incident response lead to document a tabletop containment decision.",
+        db_path=db_path,
+    )
+    history = load_soc_case_actions(db_path, finding.correlation_id)
+    evidence_event = next(
+        event for event in events if event.event_id == finding.event_ids[0]
+    )
+
+    assert action_record["case_reference"] == "LAB-CASE-001"
+    assert action_record["scenario_id"] == evidence_event.scenario_id
+    assert action_record["scenario_version"] == evidence_event.scenario_version
+    assert action_record["ruleset_version"] == "1.0.0"
+    assert action_record["evidence_event_ids"] == [finding.event_ids[0]]
+    assert len(history) == 2
+    assert history[0]["action_id"] == second_action["action_id"]
+    assert history[1]["action_id"] == action_record["action_id"]
+    assert history[0]["analyst_role"] == SOC_ANALYST_ROLES[1]
+
+    with sqlite3.connect(db_path) as connection:
+        with pytest.raises(sqlite3.IntegrityError, match="append-only"):
+            connection.execute(
+                "UPDATE soc_case_actions SET rationale = ? WHERE action_id = ?",
+                ("Attempted edit", action_record["action_id"]),
+            )
+        with pytest.raises(sqlite3.IntegrityError, match="append-only"):
+            connection.execute(
+                "DELETE FROM soc_case_actions WHERE action_id = ?",
+                (action_record["action_id"],),
+            )
+
+    assert len(load_soc_case_actions(db_path, finding.correlation_id)) == 2
+
+    unrelated_event = next(
+        event
+        for event in events
+        if event.correlation_id != finding.correlation_id
+    )
+    with pytest.raises(ValueError, match="must belong to the selected finding"):
+        record_soc_case_action(
+            "LAB-CASE-002",
+            SOC_CUSTOMERS[0],
+            finding.correlation_id,
+            "Exercise analyst 01",
+            SOC_ANALYST_ROLES[0],
+            "reviewed_evidence",
+            "investigating",
+            [unrelated_event.event_id],
+            "This evidence is deliberately unrelated.",
+            "Review the correct scenario evidence.",
+            db_path,
+        )
+    with pytest.raises(ValueError, match="synthetic case reference"):
+        record_soc_case_action(
+            "REAL-CASE-001",
+            SOC_CUSTOMERS[0],
+            finding.correlation_id,
+            "Exercise analyst 01",
+            SOC_ANALYST_ROLES[0],
+            "reviewed_evidence",
+            "investigating",
+            [finding.event_ids[0]],
+            "Synthetic rationale.",
+            "Synthetic next step.",
+            db_path,
+        )
+    with pytest.raises(ValueError, match="requires case status"):
+        record_soc_case_action(
+            "LAB-CASE-003",
+            SOC_CUSTOMERS[0],
+            finding.correlation_id,
+            "Exercise analyst 01",
+            SOC_ANALYST_ROLES[0],
+            "closed_no_action",
+            "investigating",
+            [finding.event_ids[0]],
+            "Synthetic rationale.",
+            "Synthetic closure note.",
             db_path,
         )

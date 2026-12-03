@@ -9,11 +9,13 @@ high-risk cases for human review.
 
 **Safety boundary:** no real systems, identities, or secrets are used. The
 decoys are virtual resource names handled by an in-process simulator; this
-starter opens no listening ports, scans nothing, and sends no probes to
-services. The project is deterministic and rule-only: it does not install,
-call, or depend on Ollama or another LLM. AI-related threat behavior appears
-only as inert synthetic audit events and scenario markers; detections and
-triage are performed by transparent rules and human review.
+simulator opens no listening ports, scans nothing, and sends no probes to
+services. The optional Streamlit dashboard binds to `127.0.0.1` and is
+reachable only from the local machine by default. The project is deterministic
+and rule-only: it does not install, call, or depend on Ollama or another LLM.
+AI-related threat behavior appears only as inert synthetic audit events and
+scenario markers; detections and triage are performed by transparent rules and
+human review.
 
 ## Architecture
 
@@ -96,23 +98,35 @@ The CLI stores local output under `data/local/telemetry.db` and
 `data/local/latest.jsonl`; both are ignored by Git. Add `--seed 42` to make
 the synthetic event IDs reproducible. Timestamps are generated at run time.
 The dashboard can create another local synthetic run, show the multi-seed
-benchmark, and append synthetic analyst dispositions and scenario-owner
-reviews to SQLite. Reviewer labels are unauthenticated and the local history
-is not tamper-evident; do not enter real names or incident data.
+benchmark, and append synthetic analyst dispositions, MSSP/SOC case actions,
+and scenario-owner reviews to SQLite. Case actions require a synthetic case
+and customer, analyst label and role, action and case status, evidence event
+IDs linked to the finding, rationale, next step, scenario/ruleset versions,
+and a UTC timestamp. SQLite triggers reject ordinary updates/deletes to this
+ledger, but anyone with control of the local database can still alter or
+replace it. Reviewer labels are unauthenticated and the history is not
+tamper-evident; do not enter real names or incident data.
 
 ### Deterministic scenario variation
 
-The simulator supports fixed `steady`, `burst`, and `slow` synthetic
-authentication cadences. Select a profile without contacting a service or
-model:
+The simulator supports three fixed synthetic authentication retry cadences.
+They change only timestamps between generated identity-failure events; they
+never contact a service or model:
 
 ```powershell
 python -m decoylab.cli simulate --probe-profile burst --seed 42
 ```
 
-The profile changes only event timing. Scenario IDs and behavior are
-reproducible for a given seed and profile; timestamps start at run time.
-Invalid profiles are rejected rather than silently replaced.
+* `burst` (250 ms) represents tightly grouped retries and tests whether rapid
+  repetition is easy to correlate.
+* `steady` (1,000 ms) represents evenly spaced retries; it is not benign
+  baseline activity and provides a regular comparison interval.
+* `slow` (3,000 ms) represents a low-and-slow sequence and checks whether
+  cadence-sensitive rules still surface spaced events.
+
+The profiles make timing effects easy to compare without real traffic. Scenario
+IDs and behavior are reproducible for a given seed and profile; timestamps
+start at run time. Invalid profiles are rejected rather than silently replaced.
 
 ## What the starter simulates
 
@@ -150,9 +164,17 @@ representation does not add LLM execution. See the
 
 Every event carries a timestamp, event and correlation IDs, scenario ID and
 version, source, principal, role, action, resource, outcome, cadence, decoy
-flag, technique mappings, and ground-truth label. Ground truth is used only
-for evaluation, not by detection rules. Canary markers are intentionally
-non-secret strings.
+flag, technique mappings, ground-truth label, and (for attack scenarios) a
+synthetic source IP. Ground truth is used only for evaluation, not by detection
+rules. Canary markers are intentionally non-secret strings.
+
+The dashboard's **Decoy / honeypot investigation** view orders all events in
+the selected correlation group, so learners can follow the synthetic action
+path to a decoy hit and inspect its recorded details. Source IPs are assigned
+from RFC 5737 TEST-NET documentation ranges; they are not captured from a
+network connection and cannot identify or attribute a real system or person.
+This project collects no real attacker IPs, geolocation, or network traffic.
+Generate a fresh local run to populate the enriched fields in older local data.
 
 ## Example output
 
@@ -209,6 +231,28 @@ acceptance. See the [evaluation methodology](docs/evaluation-methodology.md)
 for definitions, caveats, and the human review required before changing a rule
 or baseline.
 
+The benchmark explains the three recurring holdout misses rather than only
+counting them: low-cadence identity failures score 10–30, scope-only
+third-party access currently scores 0, and an isolated assistant permission
+gap scores 20. Each remains below the 40-point alert threshold; the benchmark
+also shows example event/correlation IDs for investigation. These are known
+coverage gaps, not automatically tuned rules.
+
+### Understanding the three review workflows
+
+* **Human analyst disposition** classifies one detected finding (true
+  positive, false positive, needs more context, or out of scope).
+* **MSSP/SOC case-action log** records the investigation activity and
+  operational handoff for that finding, including selected evidence and the
+  next step. Multiple analysts can append actions to the same synthetic case.
+* **Scenario ownership/review register** approves or revises a versioned
+  training fixture and records residual risk and exceptions; it does not
+  decide whether a finding is a true incident.
+
+These are separate local exercise records. None authenticates a real analyst,
+changes detector rules, performs containment, or constitutes a production
+audit record.
+
 ### Detection design: deterministic rules
 
 | Path | Input | Output | Authority |
@@ -245,7 +289,9 @@ security lesson with role-specific review guidance, a social-engineering
 lesson covering authorized awareness and external campaign response, and an
 enterprise cost/workforce evaluation lesson comparing LLM contracts,
 entry-level hiring/training, and hybrid options. The guide uses GitHub Mermaid
-visuals. Exercises use synthetic evidence only and do not require or run an
+visuals, a linked table of contents, and worked synthetic scenarios with
+answers and explanations at every level; readers do not need to invent a
+scenario. Exercises use synthetic evidence only and do not require or run an
 LLM.
 
 ## MITRE / NIST / telemetry coverage

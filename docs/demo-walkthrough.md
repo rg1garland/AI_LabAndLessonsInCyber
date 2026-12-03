@@ -17,9 +17,9 @@ streamlit run dashboard/app.py
 The CLI creates the local SQLite database and JSONL output under `data/local/`.
 The dashboard reads that local run and displays events, deterministic findings,
 the human-review queue, and demonstration metrics. It can also run the separate
-multi-seed benchmark and append synthetic analyst dispositions or scenario
-reviews to local SQLite. Nothing is sent to a service. For setup instructions,
-see the [README](../README.md#zero-cost-local-setup).
+multi-seed benchmark and append synthetic analyst dispositions, MSSP/SOC case
+actions, or scenario-owner reviews to local SQLite. Nothing is sent to a service.
+For setup instructions, see the [README](../README.md#zero-cost-local-setup).
 
 ## Inspect the reviewed fixture
 
@@ -45,6 +45,29 @@ Events sharing a `correlation_id` belong to one synthetic scenario. The
 `ground_truth` field is benchmark metadata for evaluation, not a feature used
 by the detector. Rule-based findings are generated separately from the event
 records.
+
+The selected probe profile sets event spacing only: `burst` is 250 ms,
+`steady` is 1,000 ms, and `slow` is 3,000 ms. These are synthetic identity
+retry intervals, not a benign baseline and not live requests. They make it
+possible to compare event correlation at rapid, regular, and low-and-slow
+cadences.
+
+In the dashboard's **Decoy / honeypot investigation** section, choose a
+scenario to review its timestamp-ordered identity, application, AI-audit, and
+decoy events, including actions before the decoy interaction. The displayed
+source IP is a deterministic TEST-NET placeholder from RFC 5737, assigned to
+the synthetic scenario; it is not a captured network address or attribution.
+The table's recorded details show only the synthetic fields emitted by the
+fixture.
+
+The review sections have different purposes: an analyst disposition classifies
+a finding; an MSSP/SOC case action records the evidence reviewed, work or
+handoff performed, and next step; scenario ownership/review approves or
+revises a versioned training scenario and records residual risk. The case
+action requires a synthetic case/customer, analyst role, evidence event IDs
+linked to the finding, rationale, status, next step, and version/timestamp
+metadata. Its local SQLite history rejects ordinary edits/deletes but is not
+authenticated or tamper-evident.
 
 ## What the results mean
 

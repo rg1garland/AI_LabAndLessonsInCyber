@@ -1,3 +1,4 @@
+import json
 from pathlib import Path
 import sys
 
@@ -8,31 +9,57 @@ sys.path.insert(0, str(ROOT / "src"))
 
 from decoylab.environment import SYNTHETIC_PROBE_CADENCE_MS
 from decoylab.benchmark import build_benchmark_report
+from decoylab.detection import ALERT_THRESHOLD
 from decoylab.evaluation import evaluate
 from decoylab.governance import GRC_CONTROLS, RISK_REGISTER, grc_summary
 from decoylab.mappings import SCENARIO_CATALOG
+from decoylab.models import Event
 from decoylab.pipeline import run_simulation
 from decoylab.storage import (
     ANALYST_DISPOSITIONS,
     DEFAULT_DB,
     RESIDUAL_RISK_LEVELS,
     SCENARIO_REVIEW_DECISIONS,
+    SOC_ANALYST_ROLES,
+    SOC_CASE_ACTIONS,
+    SOC_CASE_STATUSES,
+    SOC_CUSTOMERS,
     load_analyst_dispositions,
     load_events,
     load_findings,
     load_scenario_reviews,
+    load_soc_case_actions,
     record_analyst_disposition,
     record_scenario_review,
+    record_soc_case_action,
     save_run,
 )
+
+
+def synthetic_source_ip(event: Event) -> str | None:
+    return getattr(event, "source_ip", None)
+
 
 st.set_page_config(page_title="Local Decoy Lab", layout="wide")
 st.title("Synthetic Enterprise Decoy Lab")
 st.caption("Local-only event simulation. Decoys are virtual resources; no network routes are exposed.")
+st.markdown(
+    "**Color key:** :red-badge[Critical] :orange-badge[High] "
+    ":yellow-badge[Medium / pending] :blue-badge[Informational] "
+    ":green-badge[Approved / monitoring] :gray-badge[Closed / unassessed]"
+)
+st.caption("Text labels always accompany color; color is a visual aid, not the only status indicator.")
 
 probe_profile = st.selectbox(
     "Deterministic synthetic probe cadence",
     tuple(SYNTHETIC_PROBE_CADENCE_MS),
+)
+st.caption(
+    "These profiles set the interval between synthetic authentication events only: "
+    "burst = 250 ms (rapid retry sequence), steady = 1,000 ms (regular retry "
+    "sequence), and slow = 3,000 ms (low-and-slow sequence). The steady profile "
+    "is not benign baseline traffic. Comparing profiles tests cadence-sensitive "
+    "rules and event correlation; no packets or network requests are sent."
 )
 st.caption(
     "The simulator and detections are fully local and deterministic; no LLM, model service, "
@@ -82,15 +109,143 @@ columns[1].metric("Benign false-positive rate", f"{metrics['benign_false_positiv
 columns[2].metric("Attack decoy-hit rate", f"{metrics['attack_decoy_hit_rate_pct']}%")
 columns[3].metric("Mean rule triage time", f"{metrics['automated_triage_latency_ms_avg']} ms")
 
+events_by_correlation = {}
+for event in events:
+    events_by_correlation.setdefault(event.correlation_id, []).append(event)
+decoy_correlation_ids = [
+    correlation_id
+    for correlation_id, group in events_by_correlation.items()
+    if any(event.decoy for event in group)
+]
+decoy_correlation_ids.sort(
+    key=lambda correlation_id: min(
+        event.timestamp for event in events_by_correlation[correlation_id]
+    )
+)
+
+st.subheader("Decoy / honeypot investigation")
+st.caption(
+    "Choose a decoy interaction to review its correlated actions in timestamp order, "
+    "including earlier identity and application events."
+)
+st.info(
+    "No real network IP is captured by this simulator. The synthetic source IPs "
+    "below are documentation-only TEST-NET addresses (RFC 5737), assigned by "
+    "scenario; they do not identify or attribute a real system or person."
+)
+
+
+def format_decoy_journey(correlation_id: str) -> str:
+    first_event = events_by_correlation[correlation_id][0]
+    source_ip = synthetic_source_ip(first_event) or "IP not assigned"
+    return f"{first_event.scenario_id} | {first_event.principal} | {source_ip}"
+
+
+if decoy_correlation_ids:
+    selected_correlation_id = st.selectbox(
+        "Decoy interaction to investigate",
+        decoy_correlation_ids,
+        format_func=format_decoy_journey,
+        key="decoy_journey_selection",
+    )
+    journey = sorted(
+        events_by_correlation[selected_correlation_id],
+        key=lambda event: (event.timestamp, event.event_id),
+    )
+    source_ips = sorted(
+        {
+            source_ip
+            for event in journey
+            if (source_ip := synthetic_source_ip(event))
+        }
+    )
+    decoy_hits = [event for event in journey if event.decoy]
+    journey_finding = next(
+        (
+            finding
+            for finding in findings
+            if finding.correlation_id == selected_correlation_id
+        ),
+        None,
+    )
+    journey_columns = st.columns(4)
+    journey_columns[0].metric(
+        "Synthetic source IP",
+        ", ".join(source_ips) if source_ips else "Not assigned",
+    )
+    journey_columns[1].metric("Synthetic principal", journey[0].principal)
+    journey_columns[2].metric("Correlated actions", len(journey))
+    journey_columns[3].metric("Decoy interactions", len(decoy_hits))
+    if journey_finding:
+        st.caption(
+            f"Scenario: {journey[0].scenario_id} | "
+            f"Finding: {journey_finding.severity} ({journey_finding.risk_score}/100) | "
+            f"Status: {journey_finding.status} | "
+            f"Correlation ID: {selected_correlation_id}"
+        )
+    else:
+        st.caption(
+            f"Scenario: {journey[0].scenario_id} | "
+            f"Correlation ID: {selected_correlation_id}"
+        )
+    st.dataframe(
+        [
+            {
+                "Step": step,
+                "Timestamp": event.timestamp,
+                "Synthetic source IP": synthetic_source_ip(event) or "Not assigned",
+                "Principal": event.principal,
+                "Role": event.role,
+                "Telemetry source": event.source,
+                "Action": event.action.replace("_", " ").title(),
+                "Resource": event.resource,
+                "Outcome": [event.outcome.replace("_", " ").title()],
+                "Decoy signal": ["Decoy hit" if event.decoy else "Standard path"],
+                "Recorded details": json.dumps(event.details, sort_keys=True),
+            }
+            for step, event in enumerate(journey, start=1)
+        ],
+        hide_index=True,
+        column_config={
+            "Outcome": st.column_config.MultiselectColumn(
+                options=[
+                    "Success",
+                    "Failure",
+                    "Denied",
+                    "Flagged",
+                    "Observed",
+                    "Redirected To Decoy",
+                    "Gap Detected",
+                ],
+                color=[
+                    "green",
+                    "red",
+                    "orange",
+                    "orange",
+                    "blue",
+                    "violet",
+                    "red",
+                ],
+            ),
+            "Decoy signal": st.column_config.MultiselectColumn(
+                options=["Decoy hit", "Standard path"],
+                color=["violet", "gray"],
+            ),
+        },
+        alt="Ordered synthetic actions and decoy evidence for the selected scenario.",
+    )
+else:
+    st.info("The current local run contains no decoy interactions.")
+
 st.subheader("Review queue")
 st.dataframe(
     [
         {
-            "severity": finding.severity,
+            "severity": [finding.severity.title()],
             "score": finding.risk_score,
             "principal": finding.principal,
             "role": finding.role,
-            "status": finding.status,
+            "status": [finding.status.replace("_", " ").title()],
             "latest_analyst_disposition": latest_disposition_by_correlation.get(
                 finding.correlation_id, {}
             ).get("decision", "not reviewed"),
@@ -101,10 +256,31 @@ st.dataframe(
         }
         for finding in findings
     ],
+    column_config={
+        "severity": st.column_config.MultiselectColumn(
+            "Severity",
+            options=["Informational", "Medium", "High", "Critical"],
+            color=["blue", "yellow", "orange", "red"],
+        ),
+        "status": st.column_config.MultiselectColumn(
+            "Review status",
+            options=["Monitor", "Pending Review"],
+            color=["gray", "orange"],
+        ),
+    },
+    hide_index=True,
     alt="Correlated findings and their current analyst review status.",
 )
 
 st.subheader("Human analyst disposition")
+st.markdown(
+    "- **Human analyst disposition:** classifies a finding as true positive, false "
+    "positive, uncertain, or out of scope.\n"
+    "- **MSSP/SOC case-action log:** records the synthetic investigation work, "
+    "evidence reviewed, handoff, and next step for a finding.\n"
+    "- **Scenario ownership/review:** approves or revises a versioned training "
+    "scenario and records its residual risk; it is not an incident disposition."
+)
 st.caption(
     "Use synthetic reviewer labels and synthetic rationale only. Decisions are appended "
     "to local SQLite history; they do not contain or trigger response actions."
@@ -156,12 +332,189 @@ else:
 
 if dispositions:
     st.subheader("Disposition history")
+    disposition_rows = [
+        {
+            **disposition,
+            "decision": [disposition["decision"].replace("_", " ").title()],
+        }
+        for disposition in dispositions
+    ]
     st.dataframe(
-        dispositions,
+        disposition_rows,
+        column_config={
+            "decision": st.column_config.MultiselectColumn(
+                "Analyst classification",
+                options=[
+                    value.replace("_", " ").title()
+                    for value in ANALYST_DISPOSITIONS
+                ],
+                color=["red", "green", "yellow", "gray"],
+            ),
+        },
+        hide_index=True,
         alt="Previously recorded analyst disposition history.",
     )
 else:
     st.caption("No analyst dispositions have been recorded for this local database.")
+
+st.subheader("MSSP / SOC case-action log")
+st.caption(
+    "Each submission appends one synthetic analyst action linked to a finding. "
+    "It records a case/customer label, analyst role, selected event evidence, "
+    "rationale, case status, next step, scenario/ruleset versions, and a UTC timestamp."
+)
+st.warning(
+    "This is a local training ledger: analyst labels are not authenticated, "
+    "records are not tamper-evident, and customer escalation or response actions "
+    "are not actually performed."
+)
+soc_case_actions = load_soc_case_actions()
+case_finding_by_id = {
+    finding.correlation_id: finding
+    for finding in review_findings
+}
+if case_finding_by_id:
+    selected_case_correlation_id = st.selectbox(
+        "Finding for case action",
+        tuple(case_finding_by_id),
+        format_func=lambda correlation_id: (
+            f"{case_finding_by_id[correlation_id].principal} | "
+            f"{case_finding_by_id[correlation_id].severity} | "
+            f"{correlation_id[:8]}"
+        ),
+        key="soc_case_finding",
+    )
+    selected_case_finding = case_finding_by_id[selected_case_correlation_id]
+    event_by_id = {event.event_id: event for event in events}
+
+    def format_evidence_event(event_id: str) -> str:
+        event = event_by_id[event_id]
+        return (
+            f"{event.timestamp} | {event.source} | {event.action} | "
+            f"{event.resource} | {event_id[:8]}"
+        )
+
+    with st.form("mssp_case_action_form"):
+        case_reference = st.text_input(
+            "Synthetic case reference (required)",
+            max_chars=32,
+            placeholder="LAB-CASE-001",
+        )
+        customer_label = st.selectbox("Synthetic customer", SOC_CUSTOMERS)
+        analyst_label = st.text_input(
+            "Synthetic analyst label (required)",
+            max_chars=80,
+            placeholder="Analyst 01 (exercise label)",
+        )
+        analyst_role = st.selectbox("Analyst role", SOC_ANALYST_ROLES)
+        case_action = st.selectbox(
+            "Action recorded",
+            SOC_CASE_ACTIONS,
+            format_func=lambda value: value.replace("_", " ").title(),
+        )
+        case_status = st.selectbox(
+            "Case status after action",
+            SOC_CASE_STATUSES,
+            format_func=lambda value: value.replace("_", " ").title(),
+        )
+        evidence_event_ids = st.multiselect(
+            "Evidence event records reviewed (select at least one)",
+            selected_case_finding.event_ids,
+            format_func=format_evidence_event,
+        )
+        action_rationale = st.text_area(
+            "Evidence-based action rationale (required)",
+            max_chars=1000,
+        )
+        next_step = st.text_area(
+            "Next step or explicit closure note (required)",
+            max_chars=500,
+            placeholder="Synthetic customer owner to validate the access scope.",
+        )
+        case_action_submitted = st.form_submit_button("Append case action")
+    if case_action_submitted:
+        if not case_reference.strip():
+            st.error("Enter a synthetic case reference such as LAB-CASE-001.")
+        elif not analyst_label.strip():
+            st.error("Enter a synthetic analyst label.")
+        elif not evidence_event_ids:
+            st.error("Select at least one event record reviewed.")
+        elif not action_rationale.strip():
+            st.error("Enter the evidence-based rationale.")
+        elif not next_step.strip():
+            st.error("Enter a next step or explicit closure note.")
+        else:
+            try:
+                action_record = record_soc_case_action(
+                    case_reference=case_reference,
+                    customer_label=customer_label,
+                    correlation_id=selected_case_correlation_id,
+                    analyst_label=analyst_label,
+                    analyst_role=analyst_role,
+                    action=case_action,
+                    case_status=case_status,
+                    evidence_event_ids=evidence_event_ids,
+                    rationale=action_rationale,
+                    next_step=next_step,
+                )
+            except ValueError as error:
+                st.error(str(error))
+            else:
+                soc_case_actions.insert(0, action_record)
+                st.success(
+                    "Synthetic case action appended locally. No real escalation, "
+                    "notification, containment, or account change occurred."
+                )
+else:
+    st.info("There are no findings requiring review for a synthetic case action.")
+
+if soc_case_actions:
+    soc_action_rows = [
+        {
+            "Case reference": item["case_reference"],
+            "Customer": item["customer_label"],
+            "Correlation ID": item["correlation_id"],
+            "Scenario": item["scenario_id"],
+            "Scenario version": item["scenario_version"],
+            "Ruleset version": item["ruleset_version"],
+            "Analyst": item["analyst_label"],
+            "Analyst role": item["analyst_role"],
+            "Action": [
+                str(item["action"]).replace("_", " ").title()
+            ],
+            "Case status": [
+                str(item["case_status"]).replace("_", " ").title()
+            ],
+            "Evidence event IDs": ", ".join(item["evidence_event_ids"]),
+            "Rationale": item["rationale"],
+            "Next step": item["next_step"],
+            "Recorded at (UTC)": item["recorded_at"],
+        }
+        for item in soc_case_actions
+    ]
+    st.dataframe(
+        soc_action_rows,
+        column_config={
+            "Action": st.column_config.MultiselectColumn(
+                options=[
+                    value.replace("_", " ").title()
+                    for value in SOC_CASE_ACTIONS
+                ],
+                color=["blue", "yellow", "orange", "red", "green", "gray"],
+            ),
+            "Case status": st.column_config.MultiselectColumn(
+                options=[
+                    value.replace("_", " ").title()
+                    for value in SOC_CASE_STATUSES
+                ],
+                color=["blue", "yellow", "orange", "red", "green", "gray"],
+            ),
+        },
+        hide_index=True,
+        alt="Append-only synthetic MSSP and SOC case-action history.",
+    )
+else:
+    st.caption("No MSSP/SOC case actions have been recorded in this local database.")
 
 st.subheader("Scenario ownership and review register")
 st.caption(
@@ -190,19 +543,52 @@ for scenario_id, spec in SCENARIO_CATALOG.items():
         residual_risk_status = latest_review["residual_risk"]
         exception_status = latest_review["exception_note"]
         reviewed_version = latest_review["scenario_version"]
+    review_status_labels = {
+        "pending_owner_review": "Pending owner review",
+        "stale_review_version": "Stale review version",
+        "approved": "Approved",
+        "needs_revision": "Needs revision",
+        "deferred": "Deferred",
+    }
+    residual_risk_labels = {
+        "unassessed": "Unassessed",
+        "unassessed_for_current_version": "Unassessed",
+        "low": "Low",
+        "medium": "Medium",
+        "high": "High",
+    }
     scenario_register.append(
         {
             "scenario_id": scenario_id,
             "version": spec["version"],
             "owner_role": spec["owner_role"],
-            "review_status": review_status,
+            "review_status": [review_status_labels[review_status]],
             "latest_reviewed_version": reviewed_version,
-            "residual_risk": residual_risk_status,
+            "residual_risk": [residual_risk_labels[residual_risk_status]],
             "exception": exception_status,
         }
     )
 st.dataframe(
     scenario_register,
+    column_config={
+        "review_status": st.column_config.MultiselectColumn(
+            "Review status",
+            options=[
+                "Pending owner review",
+                "Stale review version",
+                "Approved",
+                "Needs revision",
+                "Deferred",
+            ],
+            color=["yellow", "red", "green", "orange", "gray"],
+        ),
+        "residual_risk": st.column_config.MultiselectColumn(
+            "Residual risk",
+            options=["Unassessed", "Low", "Medium", "High"],
+            color=["gray", "green", "yellow", "red"],
+        ),
+    },
+    hide_index=True,
     alt="Synthetic scenario ownership and review status.",
 )
 
@@ -259,14 +645,72 @@ if scenario_review_submitted:
         )
 if scenario_reviews:
     st.subheader("Scenario review history")
+    scenario_review_rows = [
+        {
+            **review,
+            "decision": [review["decision"].replace("_", " ").title()],
+            "residual_risk": [review["residual_risk"].title()],
+        }
+        for review in scenario_reviews
+    ]
     st.dataframe(
-        scenario_reviews,
+        scenario_review_rows,
+        column_config={
+            "decision": st.column_config.MultiselectColumn(
+                "Review decision",
+                options=[
+                    value.replace("_", " ").title()
+                    for value in SCENARIO_REVIEW_DECISIONS
+                ],
+                color=["green", "orange", "gray"],
+            ),
+            "residual_risk": st.column_config.MultiselectColumn(
+                options=["Unassessed", "Low", "Medium", "High"],
+                color=["gray", "green", "yellow", "red"],
+            ),
+        },
+        hide_index=True,
         alt="Recorded synthetic scenario review decisions.",
     )
 
 st.subheader("Telemetry")
+telemetry_rows = []
+for event in events:
+    event_row = event.to_dict()
+    event_row["outcome"] = [event.outcome.replace("_", " ").title()]
+    event_row["decoy"] = ["Decoy hit" if event.decoy else "Standard path"]
+    telemetry_rows.append(event_row)
 st.dataframe(
-    [event.to_dict() for event in events],
+    telemetry_rows,
+    column_config={
+        "outcome": st.column_config.MultiselectColumn(
+            "Outcome",
+            options=[
+                "Success",
+                "Failure",
+                "Denied",
+                "Flagged",
+                "Observed",
+                "Redirected To Decoy",
+                "Gap Detected",
+            ],
+            color=[
+                "green",
+                "red",
+                "orange",
+                "orange",
+                "blue",
+                "violet",
+                "red",
+            ],
+        ),
+        "decoy": st.column_config.MultiselectColumn(
+            "Decoy signal",
+            options=["Decoy hit", "Standard path"],
+            color=["violet", "gray"],
+        ),
+    },
+    hide_index=True,
     alt="Synthetic events emitted by the latest simulation run.",
 )
 st.subheader("Evaluation details")
@@ -330,8 +774,34 @@ if benchmark_report:
     )
     if benchmark_report["heldout_misses"]:
         st.caption("Missed validation-only attack scenarios:")
+        st.caption(
+            f"Each reason ties the missed scenario's observed synthetic evidence "
+            f"to the {ALERT_THRESHOLD}/100 alert threshold. These are documented "
+            "coverage gaps, not automatically tuned rules."
+        )
         st.dataframe(
-            benchmark_report["heldout_misses"],
+            [
+                {
+                    "Gap": ["Known detection gap"],
+                    "Scenario": miss["scenario_id"],
+                    "Missed runs": f"{miss['missed_runs']}/{miss['total_runs']}",
+                    "Risk score range": (
+                        f"{miss['risk_score_min']}-{miss['risk_score_max']}/100"
+                    ),
+                    "Reason not detected": miss["reason"],
+                    "Example evidence event IDs": ", ".join(
+                        miss["example_event_ids"]
+                    ),
+                }
+                for miss in benchmark_report["heldout_misses"]
+            ],
+            column_config={
+                "Gap": st.column_config.MultiselectColumn(
+                    options=["Known detection gap"],
+                    color=["orange"],
+                ),
+            },
+            hide_index=True,
             alt="Validation-only attack scenarios not detected by current rules.",
         )
     baseline = benchmark_report["regression_baseline"]

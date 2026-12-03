@@ -30,13 +30,19 @@ does not run an LLM or use model output. Any proposed action that would affect
 an account, endpoint, customer, or real service is out of scope and must not be
 executed.
 
-The local dashboard can append an analyst disposition and a scenario-owner
-review to the SQLite exercise database. Each review captures a synthetic
+The local dashboard keeps three distinct records in the SQLite exercise
+database: analyst dispositions classify findings; MSSP/SOC case actions log
+investigation work and handoffs; and scenario-owner reviews approve or revise
+versioned training fixtures. A case action requires a synthetic case/customer,
+analyst label and role, action and resulting status, evidence event IDs from
+the selected finding, rationale, next step, scenario/ruleset versions, and UTC
+timestamp. Each entry is appended to the case history; SQLite rejects ordinary
+updates and deletes to that table. Scenario reviews separately capture
 reviewer label, rationale, decision, scenario version, residual-risk rating,
 exception note, and timestamp. Use role-like exercise labels only, not real
-names or incident data. These local records are not authenticated or
-tamper-evident, and they never change a rule or trigger containment. A new
-scenario version starts without an approval for that version.
+names or incident data. None of these local records is authenticated or
+tamper-evident, and none changes a rule or triggers containment. A new scenario
+version starts without an approval for that version.
 
 ## Severity and escalation
 

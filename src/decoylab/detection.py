@@ -4,6 +4,7 @@ from time import perf_counter
 from decoylab.models import Event, Finding
 
 RULESET_VERSION = "1.0.0"
+ALERT_THRESHOLD = 40
 
 
 def detect(events: list[Event]) -> list[Finding]:
@@ -63,7 +64,7 @@ def detect(events: list[Event]) -> list[Finding]:
         score += min(assistant_audit_gaps * 15, 15)
         score = min(score, 100)
 
-        detected = score >= 40
+        detected = score >= ALERT_THRESHOLD
         review_required = detected
         severity = "critical" if score >= 85 else "high" if score >= 65 else "medium" if detected else "informational"
         if decoy_hits:
