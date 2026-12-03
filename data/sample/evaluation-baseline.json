@@ -1,0 +1,55 @@
+{
+  "baseline_date": "2026-12-02",
+  "baseline_status": "pending_owner_acceptance",
+  "scenario_pack_version": "1.1.0",
+  "ruleset_version": "1.0.0",
+  "holdout_corpus_version": "1.0.0",
+  "seed_count": 20,
+  "sample_counts": {
+    "event_records": 709,
+    "scenario_runs": 340,
+    "finding_records": 340
+  },
+  "metrics": {
+    "attack_scenarios": 220,
+    "detected_scenarios": 160,
+    "catch_rate_pct": 72.7,
+    "benign_scenarios": 120,
+    "false_positives": 0,
+    "benign_false_positive_rate_pct": 0.0,
+    "attack_decoy_hit_rate_pct": 54.5,
+    "guardrail_review_coverage_pct": 100.0,
+    "scenario_family_coverage_pct": 100.0
+  },
+  "by_scenario_family": {
+    "ai_assistant": {
+      "attack_catch_rate_pct": 50.0,
+      "benign_false_positive_rate_pct": null
+    },
+    "identity_access": {
+      "attack_catch_rate_pct": 50.0,
+      "benign_false_positive_rate_pct": null
+    },
+    "service_identity": {
+      "attack_catch_rate_pct": 100.0,
+      "benign_false_positive_rate_pct": 0.0
+    },
+    "synthetic_data_access": {
+      "attack_catch_rate_pct": 100.0,
+      "benign_false_positive_rate_pct": null
+    },
+    "third_party_access": {
+      "attack_catch_rate_pct": 50.0,
+      "benign_false_positive_rate_pct": 0.0
+    },
+    "workforce_identity": {
+      "attack_catch_rate_pct": null,
+      "benign_false_positive_rate_pct": 0.0
+    }
+  },
+  "heldout_misses": [
+    "holdout_ai_policy_gap_only",
+    "holdout_identity_low_cadence",
+    "holdout_third_party_scope_only"
+  ]
+}
