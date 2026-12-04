@@ -312,23 +312,6 @@ technique was carried out. NIST AI RMF labels are a starter risk-exercise
 mapping, not a conformity assessment. See [docs/coverage.md](docs/coverage.md)
 for the function/category matrix and explicit coverage gaps.
 
-## Resume-ready bullets
-
-* Built a zero-cost, locally runnable Python cyber range that generates
-  correlated synthetic identity, application, AI-tool, and decoy telemetry
-  across staff, privileged, and service-account personas.
-* Implemented measurable rule-based triage and inert honeypot interactions,
-  achieving **100% catch rate and 0% benign false positives** on the included
-  six attack-labeled and four benign synthetic scenarios in the demonstration
-  set (not production performance).
-* Mapped simulated signals to MITRE ATT&CK/ATLAS and NIST CSF 2.0, with
-  a human-review queue and no automated containment for uncertain/high-impact
-  findings.
-* Delivered SQLite/JSONL evidence, a Streamlit analyst dashboard, focused
-  tests, and deterministic AI-related threat/defense telemetry with transparent
-  rule detections and human review; no LLM runtime or external model service is
-  required.
-
 ## Limitations and next steps
 
 This is a portfolio-grade simulator, not a deployable honeypot, a compliance
