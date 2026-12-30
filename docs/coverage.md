@@ -1,6 +1,6 @@
 # Coverage reference
 
-This starter is a synthetic teaching and portfolio lab, not a compliance
+This lab is a synthetic teaching and portfolio lab, not a compliance
 attestation or a substitute for production controls.
 
 See the [fictional company playbook](company-playbook.md) for analyst and AI
@@ -29,5 +29,5 @@ confidence are tracked in the [source register](source-register.md).
 
 NIST labels use the CSF 2.0 function/category names. ATT&CK and ATLAS labels
 are scenario mappings, not claims that a real technique was executed.
-The AI RMF labels describe this starter's governance and synthetic AI risk
+The AI RMF labels describe this lab's governance and synthetic AI risk
 exercise mapping; they are not an AI RMF conformity assessment.

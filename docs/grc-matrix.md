@@ -22,7 +22,7 @@ qualified review.
 | Incident analysis and mitigation | RS.AN, RS.MI | Manage | Review queue, append-only analyst dispositions, and tabletop playbooks | No automated containment; local dispositions are not a tamper-proof audit trail |
 | Recovery and improvement | RC.RP, ID.IM | Manage | Recovery checklist and lessons-learned steps | Recovery is tabletop-only; no restoration test |
 | Compliance evidence | GV.OV | Govern | Source register, versioned scenario reviews, SQLite/JSONL telemetry and control register | No evidence retention/access policy, authenticated approval, independent audit, or conformity assessment |
-| AI scenario representation and oversight | GV.OV, GV.PO | Govern, Map, Measure, Manage | Synthetic AI-related audit events, deterministic rules, human review, and documented boundaries | “All hats” behavior taxonomy and expanded evidence are future work; no model is run |
+| AI scenario representation and oversight | GV.OV, GV.PO | Govern, Map, Measure, Manage | Synthetic AI-related audit events, deterministic rules, human review, and documented boundaries | A fuller AI behavior taxonomy and expanded evidence are future work; no model is run |
 
 ## Risk register
 
@@ -45,9 +45,9 @@ independently validated.
 | Gap | Owner | Next evidence to produce |
 |---|---|---|
 | Local analyst dispositions are not authenticated or tamper-evident | Incident commander | For a real deployment, define identity, authorization, retention, integrity protection, and audit review |
-| No expanded “all hats” AI-behavior taxonomy | AI governance lead | Define threat, defense, analyst, and governance representations using inert synthetic events and controls |
+| No expanded AI-behavior taxonomy | AI governance lead | Define threat, defense, analyst, and governance representations using inert synthetic events and controls |
 | Low-cadence identity, scope-only third-party, and isolated AI permission holdouts are missed | Detection engineering lead | Review each miss, propose a bounded rule only with owner approval, and rerun regression tests |
 | ATLAS `AML.T0051` detail page returned 404 during source review | AI governance lead | Recheck the canonical technique page and current version semantics at the scheduled source review |
 | No production-grade evidence retention or access review | Compliance lead | Define retention, access, export, and audit requirements for a real deployment |
 | Recovery is tabletop-only | Service owner | Run a synthetic restore exercise and retain recovery evidence |
-| No compliance mapping beyond the starter crosswalk | Legal/compliance lead | Identify applicable regulations and contractual obligations; obtain formal review |
+| No compliance mapping beyond the current crosswalk | Legal/compliance lead | Identify applicable regulations and contractual obligations; obtain formal review |

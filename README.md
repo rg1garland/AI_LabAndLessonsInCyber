@@ -1,11 +1,10 @@
 # Local Decoy Lab
 
-A 100%-local, zero-paid-cost Python project for demonstrating synthetic
-enterprise threat activity and defensive telemetry. It models routine staff,
-privileged-admin, and service-account behavior alongside simulated probes of
-isolated decoys. The lab correlates identity, application/API, AI audit, and
-decoy records; maps them to MITRE ATT&CK/ATLAS and NIST CSF 2.0; and queues
-high-risk cases for human review.
+Local Decoy Lab is a Python simulator that generates synthetic security
+events, correlates them, scores the risk and queues suspicious cases for
+human review. It covers staff, admin and service accounts, third-party
+access and AI tools, and maps scenarios to MITRE ATT&CK, MITRE ATLAS and
+NIST CSF 2.0. It runs entirely on one computer at no cost.
 
 **Safety boundary:** no real systems, identities, or secrets are used. The
 decoys are virtual resource names handled by an in-process simulator; this
@@ -54,7 +53,6 @@ docs/grc-matrix.md       GRC risk register, crosswalk, and coverage gaps
 docs/scenario-catalog.md Versioned scenarios, objectives, mappings, and safety limits
 docs/roadmap.md          Deterministic demo and evidence-led adaptation milestones
 docs/lessons-learned.md  Hardware constraint and deployment decisions
-docs/industry-outlook-and-project-scope.md  Video summary, workforce themes, and safe project goals
 src/decoylab/           Simulator, deterministic rules, storage, and CLI
 tests/                  Focused pipeline tests
 ```
@@ -128,7 +126,7 @@ The profiles make timing effects easy to compare without real traffic. Scenario
 IDs and behavior are reproducible for a given seed and profile; timestamps
 start at run time. Invalid profiles are rejected rather than silently replaced.
 
-## What the starter simulates
+## What the lab simulates
 
 * **Benign baseline:** ordinary staff, approved privileged activity, and a
   scheduled service-account read with synthetic ownership, cadence, and
@@ -151,10 +149,10 @@ start at run time. Invalid profiles are rejected rather than silently replaced.
 * **Defense:** deterministic rules correlate telemetry, explain findings, and
   place detected cases in human review; no automated containment occurs.
 
-### AI usage represented, not executed (“all hats”)
+### How AI activity is represented
 
-The project does not run an AI model. The threat-side “hat” is represented by
-predetermined synthetic behavior markers; the defense-side “hat” is represented
+The project does not run an AI model. The threat side is represented by
+predetermined synthetic behavior markers; the defense side is represented
 by deterministic rules, decoys, and tabletop controls. The exercise controller
 and analyst roles define ground truth, review findings, and document
 governance. The versioned [scenario catalog](docs/scenario-catalog.md) records
@@ -275,8 +273,7 @@ represent compliance or certification.
 See [docs/company-playbook.md](docs/company-playbook.md),
 [docs/grc-matrix.md](docs/grc-matrix.md), the
 [scenario governance register](docs/scenario-governance-register.md),
-[dated source register](docs/source-register.md), the
-[industry outlook and project scope](docs/industry-outlook-and-project-scope.md),
+[dated source register](docs/source-register.md),
 and the dashboard's GRC section.
 
 ## Learning path
@@ -308,7 +305,7 @@ LLM.
 | Synthetic record-search decoy | Application + decoy | No direct mapping asserted | Govern, Identify, Protect, Detect, Respond, Recover | Govern |
 
 Mappings are illustrative behavior labels, not evidence that a real-world
-technique was carried out. NIST AI RMF labels are a starter risk-exercise
+technique was carried out. NIST AI RMF labels are an illustrative risk-exercise
 mapping, not a conformity assessment. See [docs/coverage.md](docs/coverage.md)
 for the function/category matrix and explicit coverage gaps.
 
@@ -316,12 +313,12 @@ for the function/category matrix and explicit coverage gaps.
 
 This is a portfolio-grade simulator, not a deployable honeypot, a compliance
 assessment, or a production SOC platform. The next safe extensions are richer
-synthetic scenario variants, analyst disposition capture, “all hats” AI
-behavior representation, rule-quality baselines, and tabletop
-response/recovery exercises. See the
-[industry outlook and project scope](docs/industry-outlook-and-project-scope.md)
-for recommended priorities, and the [project roadmap](docs/roadmap.md) for
-delivery steps. A prior live LLM run was followed by a laptop crash of unknown
-cause; the project has since removed LLM runtime paths. See
-[lessons learned](docs/lessons-learned.md). Do not rerun that workload on the
-laptop. Keep generated data synthetic and the decoys isolated.
+synthetic scenario variants, analyst disposition capture,
+broader AI behavior scenarios, rule-quality baselines, and tabletop
+response/recovery exercises. See the [project roadmap](docs/roadmap.md) for
+delivery steps. An early version ran a local LLM. I removed it so the lab is
+repeatable and runs on an ordinary laptop. See
+[lessons learned](docs/lessons-learned.md). Keep generated data synthetic and
+the decoys isolated.
+
+**AI tools I used:** Gemini walked me through setting up the lab.

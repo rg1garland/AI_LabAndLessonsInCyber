@@ -20,19 +20,16 @@ unknown; the project is not moving inference to a VM.
 - [ ] Repeat both checks from a fresh virtual environment on a resource-
   constrained machine; existing-environment smoke tests are not a substitute.
 - [x] Save a small, reviewed synthetic example and a static walkthrough for
-  resume viewers; keep all user-generated local data out of tracked fixtures.
+  reviewers; keep all user-generated local data out of tracked fixtures.
 - [x] Document that scenario IDs and behavior are reproducible by seed while
   wall-clock timestamps may vary.
 - [x] Verify the CLI and dashboard contain no model selection, model endpoint,
   or inference step.
 - [x] Keep setup and runtime costs at $0; no hosted inference or VM is needed.
-- [ ] Confirm intended GitHub owner/repository and publication authorization
-  before publishing; do not publish from this workspace without approval.
 
-## 1. Define AI representation across “all hats”
+## 1. Define how AI activity is represented
 
-The [industry outlook and project scope](industry-outlook-and-project-scope.md)
-records the source research and rationale. Define the teaching objective and
+Define the teaching objective and
 evidence for each role before expanding the simulator:
 
 - [x] **Threat / red-team:** represent AI-assisted threat behaviors with
@@ -50,7 +47,7 @@ evidence for each role before expanding the simulator:
   outside the lab boundary, and which ATT&CK / ATLAS / NIST mapping is
   illustrative rather than proof of execution or compliance.
 
-This “all hats” work defines how the project represents AI use; it does not
+This work defines how the project represents AI use; it does not
 reintroduce a live LLM dependency. Revisit runtime model use only if the owner
 explicitly changes the scope in a later decision.
 
