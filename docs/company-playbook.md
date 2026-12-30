@@ -148,7 +148,7 @@ commands, payloads, or tool actions.
 | Purple-team / exercise controller | Selects a deterministic profile, ground truth, and scenario; evaluates the rule result against synthetic labels | No automatic rule tuning or hidden model judgment |
 | Analyst / governance | Human review queue, tabletop playbooks, NIST and MITRE crosswalks, and documented risk limits | Human ownership remains explicit; mappings are not compliance claims |
 
-Future “all hats” work should clarify how AI use on both threat and defense
+Future work should clarify how AI use on both threat and defense
 sides is being represented as observable behavior, policy controls, and
 governance evidence. Any such expansion remains synthetic and rule-only unless
 the project scope is explicitly revisited; do not imply that this lab ran an

@@ -8,28 +8,20 @@
   shadow detector. We do not have system telemetry proving which resource or
   request caused the crash, so record this as an operational correlation, not
   a confirmed root cause.
-- **Impact:** A resume/demo project must not depend on the presenter's laptop
-  having sufficient CPU, RAM, or GPU/VRAM to run local inference.
+- **Impact:** The demo must run on an ordinary laptop, without needing enough
+  memory or GPU for a local model.
 - **Decision (2026-12-02):** Remove Ollama and all other LLM runtime paths from
   this project. Make the current deliverable fully local, deterministic, and
   rule-only. Do not move inference to a VM or retry the prior multi-role
   workload.
 - **Representation plan:** Keep AI-related threat and defense concepts as
   clearly labeled synthetic telemetry, deterministic detection rules,
-  tabletop decisions, and governance evidence. Define the future “all hats”
+  tabletop decisions, and governance evidence. Define the
   representation before expanding those scenarios; do not claim that a model
   was used.
 - **Demo path:** Keep the rule-only simulation, saved synthetic examples, and
   local dashboard as the reliable portfolio experience. No hosted model or
   always-on VM is required.
-- **Machine state:** This decision removes model use from the project; it does
-  not uninstall Ollama from the user's computer. No project code will contact
-  it.
-- **Existing local artifacts:** Ignored files under `data/local/` from earlier
-  runs are preserved, not part of the application workflow, and may contain
-  historical model-era records. New code does not load shadow detections or
-  contact a model. Keep these local artifacts out of publication; do not
-  delete them automatically.
 
 ## Evaluation and governance are versioned, but remain synthetic
 
