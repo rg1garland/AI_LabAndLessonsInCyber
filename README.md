@@ -320,3 +320,5 @@ delivery steps. An early version ran a local LLM. I removed it so the lab is
 repeatable and runs on an ordinary laptop. See
 [lessons learned](docs/lessons-learned.md). Keep generated data synthetic and
 the decoys isolated.
+
+**AI tools I used:** Gemini walked me through setting up the lab.
